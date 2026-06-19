@@ -38,8 +38,15 @@
         .btn-remove-row { color: red; background: none; font-weight: bold; cursor: pointer; border: none; }
 
         @media print {
+            @page {
+                size: auto;
+                margin: 0mm; /* Is se top/bottom headers, url aur date print se hat jayenge */
+            }
+            body { 
+                background: white; 
+                padding: 15mm; /* Page margins zero karne ke baad content ko edge se bachane ke liye */
+            }
             .controls, .btn-remove-row, .btn-remove-col { display: none !important; }
-            body { background: white; padding: 0; }
             .invoice-box { border: 1px solid #000; width: 100%; box-shadow: none; margin: 0; }
         }
 
@@ -55,7 +62,7 @@
         <button class="btn btn-clear" onclick="clearData()">Clear All Data</button>
     </div>
 
-    <div class="invoice-box" id="capture-area">
+    <div class="invoice-box" id="capture-area" oninput="saveInvoiceData()">
         <div class="header">
             <h1 contenteditable="true">F.M BROTHERS</h1>
             <p contenteditable="true">OFFICE NO. 611 6th FLOOR, TRADE AVENUE HASRAT MOHANI ROAD, KARACHI-PAKISTAN</p>

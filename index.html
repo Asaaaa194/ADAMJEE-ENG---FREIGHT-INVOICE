@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <title>F.M BROTHERS - Final Invoice</title>
     <style>
-        @page { size: A4; margin: 8mm; }
         body { font-family: 'Arial', sans-serif; background-color: #f0f2f5; padding: 20px; font-size: 11px; color: #000; }
         
         .invoice-box { 
@@ -37,14 +36,16 @@
         .btn-clear { background: #dc3545; color: white; }
         .btn-remove-row { color: red; background: none; font-weight: bold; cursor: pointer; border: none; }
 
+        /* Print settings jo top/bottom text ko lazmi remove karengi */
+        @page {
+            size: A4;
+            margin: 0 !important; /* Is se browser ka apna header, footer, date aur URL bilkul khatam ho jayega */
+        }
+
         @media print {
-            @page {
-                size: auto;
-                margin: 0mm; /* Is se top/bottom headers, url aur date print se hat jayenge */
-            }
             body { 
                 background: white; 
-                padding: 15mm; /* Page margins zero karne ke baad content ko edge se bachane ke liye */
+                padding: 12mm 15mm !important; /* Page ke content ko kinaro se safe fasle par rakhne ke liye */
             }
             .controls, .btn-remove-row, .btn-remove-col { display: none !important; }
             .invoice-box { border: 1px solid #000; width: 100%; box-shadow: none; margin: 0; }

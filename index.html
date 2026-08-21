@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>F.M BROTHERS - Final Invoice</title>
     <style>
+        @page { size: A4; margin: 8mm; }
         body { font-family: 'Arial', sans-serif; background-color: #f0f2f5; padding: 20px; font-size: 11px; color: #000; }
         
         .invoice-box { 
@@ -30,24 +31,16 @@
         .items-table th { background: #f2f2f2; text-align: center; }
         
         .controls { text-align: center; margin-bottom: 15px; }
-        .btn { padding: 10px 20px; cursor: pointer; border-radius: 5px; border: none; font-weight: bold; margin: 0 5px; }
+        .btn { padding: 10px 15px; cursor: pointer; border-radius: 5px; border: none; font-weight: bold; margin: 0 5px; }
         .btn-print { background: #007bff; color: white; }
         .btn-add { background: #28a745; color: white; }
+        .btn-save { background: #17a2b8; color: white; }
         .btn-clear { background: #dc3545; color: white; }
         .btn-remove-row { color: red; background: none; font-weight: bold; cursor: pointer; border: none; }
 
-        /* Print settings jo top/bottom text ko lazmi remove karengi */
-        @page {
-            size: A4;
-            margin: 0 !important; /* Is se browser ka apna header, footer, date aur URL bilkul khatam ho jayega */
-        }
-
         @media print {
-            body { 
-                background: white; 
-                padding: 12mm 15mm !important; /* Page ke content ko kinaro se safe fasle par rakhne ke liye */
-            }
-            .controls, .btn-remove-row, .btn-remove-col { display: none !important; }
+            .controls, .btn-remove-col { display: none !important; }
+            body { background: white; padding: 0; }
             .invoice-box { border: 1px solid #000; width: 100%; box-shadow: none; margin: 0; }
         }
 
@@ -59,11 +52,12 @@
 
     <div class="controls">
         <button class="btn btn-add" onclick="addRow()">+ Add New Line</button>
+        <button class="btn btn-save" onclick="saveInvoiceData(true)">💾 Save Data</button>
         <button class="btn btn-print" onclick="window.print()">Print / Save PDF</button>
         <button class="btn btn-clear" onclick="clearData()">Clear All Data</button>
     </div>
 
-    <div class="invoice-box" id="capture-area" oninput="saveInvoiceData()">
+    <div class="invoice-box" id="capture-area">
         <div class="header">
             <h1 contenteditable="true">F.M BROTHERS</h1>
             <p contenteditable="true">OFFICE NO. 611 6th FLOOR, TRADE AVENUE HASRAT MOHANI ROAD, KARACHI-PAKISTAN</p>
@@ -150,7 +144,7 @@
                     <th width="90px">Amount (RS)</th>
                 </tr>
             </thead>
-            <tbody id="invoice-body" oninput="calculateInvoice()">
+            <tbody id="invoice-body">
                 <tr>
                     <td align="center" class="btn-remove-col"><button class="btn-remove-row" onclick="removeRow(this)">x</button></td>
                     <td align="center">1</td>
@@ -220,19 +214,32 @@
 
     <script>
         // Data Save Karne Ka Function
-        function saveInvoiceData() {
+        function saveInvoiceData(showAlert = false) {
             const data = document.getElementById("capture-area").innerHTML;
             localStorage.setItem('fmb_saved_invoice', data);
+            if(showAlert) {
+                alert("Invoice Data Saved Successfully!");
+            }
         }
 
-        // Page Load hote hi data wapas lane ka function
+        // Page Load hote hi data restore karne ka logic
         window.onload = function() {
             const savedData = localStorage.getItem('fmb_saved_invoice');
             if (savedData) {
                 document.getElementById("capture-area").innerHTML = savedData;
             }
             calculateInvoice();
+            attachListeners();
         };
+
+        // Real-time changes detect karne ke liye event listeners
+        function attachListeners() {
+            const area = document.getElementById("capture-area");
+            area.addEventListener('input', function() {
+                calculateInvoice();
+                saveInvoiceData(false);
+            });
+        }
 
         function addRow() {
             var table = document.getElementById("itemsTable").getElementsByTagName('tbody')[0];
@@ -248,6 +255,7 @@
                 <td align="right" contenteditable="true" class="row-total">0.00</td>
             `;
             calculateInvoice();
+            saveInvoiceData(false);
         }
 
         function removeRow(btn) {
@@ -257,6 +265,7 @@
                 rows[i].cells[1].innerHTML = i + 1; 
             }
             calculateInvoice();
+            saveInvoiceData(false);
         }
 
         function calculateInvoice() {
@@ -264,14 +273,13 @@
             var total = 0;
             for (var i = 0; i < rows.length; i++) {
                 var cell = rows[i].querySelector('.row-total');
-                var val = parseFloat(cell.innerText.replace(/,/g, '')) || 0;
-                total += val;
+                if(cell) {
+                    var val = parseFloat(cell.innerText.replace(/,/g, '')) || 0;
+                    total += val;
+                }
             }
             document.getElementById("grandTotal").innerText = total.toLocaleString(undefined, {minimumFractionDigits: 2});
             document.getElementById("wordsDisplay").innerText = numberToWords(Math.floor(total)) + " Only";
-            
-            // Har change par auto-save
-            saveInvoiceData();
         }
 
         function clearData() {

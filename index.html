@@ -31,15 +31,19 @@
         .items-table th { background: #f2f2f2; text-align: center; }
         
         .controls { text-align: center; margin-bottom: 15px; }
-        .btn { padding: 10px 15px; cursor: pointer; border-radius: 5px; border: none; font-weight: bold; margin: 0 5px; }
+        .btn { padding: 8px 14px; cursor: pointer; border-radius: 5px; border: none; font-weight: bold; margin: 0 4px; font-size: 11px; }
         .btn-print { background: #007bff; color: white; }
         .btn-add { background: #28a745; color: white; }
         .btn-save { background: #17a2b8; color: white; }
-        .btn-clear { background: #dc3545; color: white; }
+        .btn-clear { background: #6c757d; color: white; }
+        .btn-delete { background: #dc3545; color: white; }
         .btn-remove-row { color: red; background: none; font-weight: bold; cursor: pointer; border: none; }
+        
+        .history-bar { margin-bottom: 10px; font-weight: bold; display: flex; justify-content: center; align-items: center; gap: 8px; }
+        .history-bar select { padding: 5px 10px; font-weight: bold; border-radius: 4px; border: 1px solid #000; }
 
         @media print {
-            .controls, .btn-remove-col { display: none !important; }
+            .controls, .history-bar, .btn-remove-col { display: none !important; }
             body { background: white; padding: 0; }
             .invoice-box { border: 1px solid #000; width: 100%; box-shadow: none; margin: 0; }
         }
@@ -52,9 +56,18 @@
 
     <div class="controls">
         <button class="btn btn-add" onclick="addRow()">+ Add New Line</button>
-        <button class="btn btn-save" onclick="saveInvoiceData(true)">💾 Save Data</button>
+        <button class="btn btn-save" onclick="saveInvoiceData()">💾 Save Current Invoice</button>
         <button class="btn btn-print" onclick="window.print()">Print / Save PDF</button>
-        <button class="btn btn-clear" onclick="clearData()">Clear All Data</button>
+        <button class="btn btn-clear" onclick="createNewInvoice()">✨ Create New Blank Invoice</button>
+        <button class="btn btn-delete" onclick="deleteCurrentInvoice()">🗑️ Delete This Invoice</button>
+    </div>
+
+    <!-- History Dropdown -->
+    <div class="history-bar">
+        <label for="invoiceHistory">📂 Load Saved Invoices History:</label>
+        <select id="invoiceHistory" onchange="loadSelectedInvoice(this.value)">
+            <option value="">-- Select Saved Invoice --</option>
+        </select>
     </div>
 
     <div class="invoice-box" id="capture-area">
@@ -75,7 +88,7 @@
                     <span contenteditable="true">PLOT NO 1 & 16 SECTOR 20 KORANGI INDUSTRIAL AREA KARACHI-PAKISTAN</span>
                 </td>
                 <td width="22%"><strong>Invoice No.</strong></td>
-                <td width="23%"><span contenteditable="true">IMP-00654</span></td>
+                <td width="23%"><span contenteditable="true" id="invNo">IMP-00654</span></td>
             </tr>
             <tr>
                 <td><strong>Date :</strong></td>
@@ -213,31 +226,133 @@
     </div>
 
     <script>
-        // Data Save Karne Ka Function
-        function saveInvoiceData(showAlert = false) {
+        // INDEXEDDB DATABASE INITIALIZATION (1GB+ Storage Capacity)
+        let db;
+        const request = indexedDB.open("FMB_Invoice_Database", 1);
+
+        request.onupgradeneeded = function(e) {
+            db = e.target.result;
+            if (!db.objectStoreNames.contains("invoices")) {
+                db.createObjectStore("invoices", { keyPath: "invNo" });
+            }
+        };
+
+        request.onsuccess = function(e) {
+            db = e.target.result;
+            updateHistoryDropdown();
+            calculateInvoice();
+            attachCalcListeners();
+        };
+
+        request.onerror = function(e) {
+            console.error("IndexedDB Database Connection Failed", e);
+        };
+
+        // MANUAL SAVE TO INDEXEDDB
+        function saveInvoiceData() {
+            const invNoElement = document.getElementById("invNo");
+            const invNumber = invNoElement ? invNoElement.innerText.trim() : "";
+            
+            if(!invNumber) {
+                alert("Pehle Invoice Number likhein!");
+                return;
+            }
+
             const data = document.getElementById("capture-area").innerHTML;
-            localStorage.setItem('fmb_saved_invoice', data);
-            if(showAlert) {
-                alert("Invoice Data Saved Successfully!");
+            const tx = db.transaction("invoices", "readwrite");
+            const store = tx.objectStore("invoices");
+
+            store.put({ invNo: invNumber, html: data, updatedAt: new Date() });
+
+            tx.oncomplete = function() {
+                updateHistoryDropdown(invNumber);
+                alert("Invoice No: " + invNumber + " High Capacity Storage mein Save ho gayi hai!");
+            };
+        }
+
+        // HISTORY LIST LOAD FROM INDEXEDDB
+        function updateHistoryDropdown(activeInv = "") {
+            if(!db) return;
+            const tx = db.transaction("invoices", "readonly");
+            const store = tx.objectStore("invoices");
+            const request = store.getAllKeys();
+
+            request.onsuccess = function() {
+                const select = document.getElementById("invoiceHistory");
+                select.innerHTML = '<option value="">-- Select Saved Invoice --</option>';
+                
+                request.result.forEach(invNo => {
+                    let opt = document.createElement('option');
+                    opt.value = invNo;
+                    opt.innerText = "Invoice No: " + invNo;
+                    if(invNo === activeInv) opt.selected = true;
+                    select.appendChild(opt);
+                });
+            };
+        }
+
+        // LOAD SELECTED INVOICE FROM INDEXEDDB
+        function loadSelectedInvoice(invNo) {
+            if(!invNo || !db) return;
+            const tx = db.transaction("invoices", "readonly");
+            const store = tx.objectStore("invoices");
+            const request = store.get(invNo);
+
+            request.onsuccess = function() {
+                if(request.result) {
+                    document.getElementById("capture-area").innerHTML = request.result.html;
+                    calculateInvoice();
+                    attachCalcListeners();
+                }
+            };
+        }
+
+        // DELETE INVOICE FROM INDEXEDDB
+        function deleteCurrentInvoice() {
+            const invNoElement = document.getElementById("invNo");
+            const invNumber = invNoElement ? invNoElement.innerText.trim() : "";
+
+            if (!invNumber) {
+                alert("Koi Invoice Number nahi mila!");
+                return;
+            }
+
+            if (!db) return;
+            const txCheck = db.transaction("invoices", "readonly");
+            const storeCheck = txCheck.objectStore("invoices");
+            const requestCheck = storeCheck.get(invNumber);
+
+            requestCheck.onsuccess = function() {
+                if (!requestCheck.result) {
+                    alert("Yeh Invoice Database mein Saved nahi hai.");
+                    return;
+                }
+
+                if (confirm("Kya aap Invoice " + invNumber + " ko PERMANENTLY delete karna chahte hain?")) {
+                    const txDelete = db.transaction("invoices", "readwrite");
+                    const storeDelete = txDelete.objectStore("invoices");
+                    storeDelete.delete(invNumber);
+
+                    txDelete.oncomplete = function() {
+                        updateHistoryDropdown("");
+                        alert("Invoice " + invNumber + " Database se delete ho gayi.");
+                    };
+                }
+            };
+        }
+
+        // NEW BLANK INVOICE
+        function createNewInvoice() {
+            if(confirm("Nayi Blank Invoice banana chahte hain?")) {
+                document.getElementById("invNo").innerText = "IMP-XXXXX";
+                calculateInvoice();
             }
         }
 
-        // Page Load hote hi data restore karne ka logic
-        window.onload = function() {
-            const savedData = localStorage.getItem('fmb_saved_invoice');
-            if (savedData) {
-                document.getElementById("capture-area").innerHTML = savedData;
-            }
-            calculateInvoice();
-            attachListeners();
-        };
-
-        // Real-time changes detect karne ke liye event listeners
-        function attachListeners() {
+        function attachCalcListeners() {
             const area = document.getElementById("capture-area");
             area.addEventListener('input', function() {
                 calculateInvoice();
-                saveInvoiceData(false);
             });
         }
 
@@ -248,14 +363,13 @@
             row.innerHTML = `
                 <td align="center" class="btn-remove-col"><button class="btn-remove-row" onclick="removeRow(this)">x</button></td>
                 <td align="center">${rowCount + 1}</td>
-                <td contenteditable="true">New Description</td>
+                <td contenteditable="true">New Item</td>
                 <td align="center" contenteditable="true">1</td>
                 <td align="right" contenteditable="true">0.00</td>
                 <td align="right" contenteditable="true">0.00</td> 
                 <td align="right" contenteditable="true" class="row-total">0.00</td>
             `;
             calculateInvoice();
-            saveInvoiceData(false);
         }
 
         function removeRow(btn) {
@@ -265,7 +379,6 @@
                 rows[i].cells[1].innerHTML = i + 1; 
             }
             calculateInvoice();
-            saveInvoiceData(false);
         }
 
         function calculateInvoice() {
@@ -280,13 +393,6 @@
             }
             document.getElementById("grandTotal").innerText = total.toLocaleString(undefined, {minimumFractionDigits: 2});
             document.getElementById("wordsDisplay").innerText = numberToWords(Math.floor(total)) + " Only";
-        }
-
-        function clearData() {
-            if(confirm("Kya aap saara data clear karke fresh start karna chahte hain?")) {
-                localStorage.removeItem('fmb_saved_invoice');
-                location.reload();
-            }
         }
 
         function numberToWords(num) {

@@ -42,8 +42,16 @@
         .history-bar { margin-bottom: 10px; font-weight: bold; display: flex; justify-content: center; align-items: center; gap: 8px; }
         .history-bar select { padding: 5px 10px; font-weight: bold; border-radius: 4px; border: 1px solid #000; }
 
+        .auto-status {
+            font-size: 11px;
+            color: #28a745;
+            font-weight: bold;
+            margin-left: 10px;
+            transition: opacity 0.3s ease;
+        }
+
         @media print {
-            .controls, .history-bar, .btn-remove-col { display: none !important; }
+            .controls, .history-bar, .btn-remove-col, .auto-status { display: none !important; }
             body { background: white; padding: 0; }
             .invoice-box { border: 1px solid #000; width: 100%; box-shadow: none; margin: 0; }
         }
@@ -56,18 +64,19 @@
 
     <div class="controls">
         <button class="btn btn-add" onclick="addRow()">+ Add New Line</button>
-        <button class="btn btn-save" onclick="saveInvoiceData()">💾 Save Current Invoice</button>
+        <button class="btn btn-save" onclick="saveInvoiceData(true)">💾 Save Current Invoice</button>
         <button class="btn btn-print" onclick="window.print()">Print / Save PDF</button>
         <button class="btn btn-clear" onclick="createNewInvoice()">✨ Create New Blank Invoice</button>
         <button class="btn btn-delete" onclick="deleteCurrentInvoice()">🗑️ Delete This Invoice</button>
     </div>
 
-    <!-- History Dropdown -->
+    <!-- History Dropdown & Auto Save Status -->
     <div class="history-bar">
         <label for="invoiceHistory">📂 Load Saved Invoices History:</label>
         <select id="invoiceHistory" onchange="loadSelectedInvoice(this.value)">
             <option value="">-- Select Saved Invoice --</option>
         </select>
+        <span id="saveStatus" class="auto-status"></span>
     </div>
 
     <div class="invoice-box" id="capture-area">
@@ -226,8 +235,8 @@
     </div>
 
     <script>
-        // INDEXEDDB DATABASE INITIALIZATION (1GB+ Storage Capacity)
         let db;
+        let autoSaveTimer;
         const request = indexedDB.open("FMB_Invoice_Database", 1);
 
         request.onupgradeneeded = function(e) {
@@ -240,7 +249,7 @@
         request.onsuccess = function(e) {
             db = e.target.result;
             updateHistoryDropdown();
-            calculateInvoice();
+            loadLastSavedOrInitialize();
             attachCalcListeners();
         };
 
@@ -248,13 +257,14 @@
             console.error("IndexedDB Database Connection Failed", e);
         };
 
-        // MANUAL SAVE TO INDEXEDDB
-        function saveInvoiceData() {
+        // SAVE DATA TO INDEXEDDB (Support for manual click & auto-save)
+        function saveInvoiceData(isManual = false) {
+            if (!db) return;
             const invNoElement = document.getElementById("invNo");
             const invNumber = invNoElement ? invNoElement.innerText.trim() : "";
             
-            if(!invNumber) {
-                alert("Pehle Invoice Number likhein!");
+            if(!invNumber || invNumber === "IMP-XXXXX") {
+                if (isManual) alert("Pehle Invoice Number likhein!");
                 return;
             }
 
@@ -265,12 +275,33 @@
             store.put({ invNo: invNumber, html: data, updatedAt: new Date() });
 
             tx.oncomplete = function() {
+                localStorage.setItem("last_active_inv", invNumber);
                 updateHistoryDropdown(invNumber);
-                alert("Invoice No: " + invNumber + " High Capacity Storage mein Save ho gayi hai!");
+                
+                const status = document.getElementById("saveStatus");
+                if (status) {
+                    status.innerText = "✔ Auto-Saved";
+                    status.style.opacity = "1";
+                    setTimeout(() => { status.style.opacity = "0"; }, 2000);
+                }
+
+                if (isManual) {
+                    alert("Invoice No: " + invNumber + " Save ho gayi hai!");
+                }
             };
         }
 
-        // HISTORY LIST LOAD FROM INDEXEDDB
+        // LOAD LAST ACCESSED INVOICE ON PAGE RELOAD
+        function loadLastSavedOrInitialize() {
+            const lastInv = localStorage.getItem("last_active_inv");
+            if (lastInv && db) {
+                loadSelectedInvoice(lastInv);
+            } else {
+                calculateInvoice();
+            }
+        }
+
+        // HISTORY DROPDOWN LIST UPDATE
         function updateHistoryDropdown(activeInv = "") {
             if(!db) return;
             const tx = db.transaction("invoices", "readonly");
@@ -291,7 +322,7 @@
             };
         }
 
-        // LOAD SELECTED INVOICE FROM INDEXEDDB
+        // LOAD SELECTED INVOICE FROM DROPDOWN
         function loadSelectedInvoice(invNo) {
             if(!invNo || !db) return;
             const tx = db.transaction("invoices", "readonly");
@@ -301,13 +332,13 @@
             request.onsuccess = function() {
                 if(request.result) {
                     document.getElementById("capture-area").innerHTML = request.result.html;
+                    localStorage.setItem("last_active_inv", invNo);
                     calculateInvoice();
-                    attachCalcListeners();
                 }
             };
         }
 
-        // DELETE INVOICE FROM INDEXEDDB
+        // DELETE CURRENT INVOICE
         function deleteCurrentInvoice() {
             const invNoElement = document.getElementById("invNo");
             const invNumber = invNoElement ? invNoElement.innerText.trim() : "";
@@ -334,26 +365,36 @@
                     storeDelete.delete(invNumber);
 
                     txDelete.oncomplete = function() {
+                        localStorage.removeItem("last_active_inv");
                         updateHistoryDropdown("");
+                        createNewInvoice();
                         alert("Invoice " + invNumber + " Database se delete ho gayi.");
                     };
                 }
             };
         }
 
-        // NEW BLANK INVOICE
+        // BLANK NEW INVOICE
         function createNewInvoice() {
-            if(confirm("Nayi Blank Invoice banana chahte hain?")) {
-                document.getElementById("invNo").innerText = "IMP-XXXXX";
-                calculateInvoice();
-            }
+            document.getElementById("invNo").innerText = "IMP-XXXXX";
+            calculateInvoice();
+            triggerAutoSave();
         }
 
+        // DEBOUNCED AUTO SAVE & CALCULATION LISTENERS
         function attachCalcListeners() {
             const area = document.getElementById("capture-area");
             area.addEventListener('input', function() {
                 calculateInvoice();
+                triggerAutoSave();
             });
+        }
+
+        function triggerAutoSave() {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(() => {
+                saveInvoiceData(false);
+            }, 1000);
         }
 
         function addRow() {
@@ -370,6 +411,7 @@
                 <td align="right" contenteditable="true" class="row-total">0.00</td>
             `;
             calculateInvoice();
+            triggerAutoSave();
         }
 
         function removeRow(btn) {
@@ -379,6 +421,7 @@
                 rows[i].cells[1].innerHTML = i + 1; 
             }
             calculateInvoice();
+            triggerAutoSave();
         }
 
         function calculateInvoice() {
